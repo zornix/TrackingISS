@@ -1,0 +1,26 @@
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      ALLOWED_ORIGINS: "http://localhost:5173"
+    volumes:
+      - ./backend:/app
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:5173"
+    environment:
+      # Browser calls the backend directly via the exposed host port.
+      VITE_API_BASE_URL: "http://localhost:8000"
+    volumes:
+      - ./frontend:/app
+      # Keep the container's node_modules (built for linux) rather than
+      # the host's — this is the standard anonymous-volume override trick.
+      - /app/node_modules
+    depends_on:
+      - backend
+    restart: unless-stopped
