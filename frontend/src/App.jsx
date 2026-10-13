@@ -4,6 +4,8 @@ import ISSStatus from './components/ISSStatus'
 import Legend from './components/Legend'
 import LocationInput from './components/LocationInput'
 import PassInfo from './components/PassInfo'
+import Chat from './Chat'
+import SkyDome from './SkyDome'
 import { PASS_DAYS_DEFAULT, TRACK_MINUTES_BACK, TRACK_MINUTES_FORWARD } from './constants'
 import { useISSPasses } from './hooks/useISSPasses'
 import { useISSPosition } from './hooks/useISSPosition'
@@ -18,6 +20,7 @@ export default function App() {
 
   const [observer, setObserver] = useState(null)   // { lat, lon, name }
   const [passDays, setPassDays] = useState(PASS_DAYS_DEFAULT)
+  const [domeTrack, setDomeTrack] = useState(null) // { points, visible } from the agent
 
   const { visibility } = useISSVisibility(observer)
   const { passes, loading: passesLoading, error: passesError } = useISSPasses(observer, passDays)
@@ -42,6 +45,14 @@ export default function App() {
       <div className="absolute inset-0 pointer-events-none">
         <div className="absolute top-5 left-5 pointer-events-auto">
           <ISSStatus position={position} loading={posLoading} error={posError} />
+        </div>
+
+        <div className="absolute left-5 top-1/2 -translate-y-1/2 pointer-events-auto">
+          <SkyDome track={domeTrack?.points} visible={domeTrack?.visible ?? true} />
+        </div>
+
+        <div className="absolute bottom-5 left-1/2 -translate-x-1/2 pointer-events-auto">
+          <Chat onTrack={setDomeTrack} />
         </div>
 
         <div className="absolute top-5 right-5 pointer-events-auto">

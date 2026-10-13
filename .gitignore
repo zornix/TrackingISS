@@ -38,3 +38,7 @@ npm-debug.log*
 
 # ── Skyfield cache ────────────────────────────────────────────────────────────
 *.bsp
+backend/skyfield_data/
+
+# ── TLE file cache (MCP server) ───────────────────────────────────────────────
+mcp_server/tle_data/

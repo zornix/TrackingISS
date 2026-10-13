@@ -1,0 +1,28 @@
+flowchart LR
+    User[User asks a natural-language skywatching question]
+    UI[React Chat UI]
+    API[FastAPI /api/chat]
+    Agent[Google ADK Agent]
+    MCP[MCP Server over stdio]
+    Geo[geocode]
+    Passes[get_visible_passes]
+    Overhead[get_overhead_now]
+    Track[get_pass_track]
+    Orbital[Deterministic orbital layer]
+    Cache[CelesTrak TLE cache]
+    Skyfield[Skyfield SGP4 propagation]
+    Visibility[3-condition visibility test]
+    Dome[SkyDome.jsx pass arc]
+
+    User --> UI --> API --> Agent --> MCP
+    MCP --> Geo
+    MCP --> Passes
+    MCP --> Overhead
+    MCP --> Track
+    Passes --> Orbital
+    Overhead --> Orbital
+    Track --> Orbital
+    Orbital --> Cache
+    Orbital --> Skyfield
+    Orbital --> Visibility
+    API --> Dome

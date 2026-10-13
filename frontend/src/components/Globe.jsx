@@ -153,7 +153,7 @@ export default function Globe({ issPosition, track, observer, onGlobeClick, widt
       polygonStrokeColor={() => 'rgba(0, 229, 255, 0.35)'}
       // ── Track paths ────────────────────────────────────────────────────
       pathsData={paths}
-      pathCoords="coords"
+      pathPoints="coords"
       pathColor="color"
       pathStroke={1.5}
       pathDashLength={0.1}

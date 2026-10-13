@@ -1,164 +1,93 @@
-# ISS Tracker
+# Satellite Stalker 🛰️
 
-Real-time International Space Station tracker with a 3D interactive globe, live telemetry, orbital track, pass predictions, and visibility calculations.
+> "What's flying over my house tonight?" — answered by an agent that
+> reasons, backed by orbital math that never hallucinates.
 
----
+## The Problem
 
-## Features
+Satellite pass data is public but hostile: TLE sets, UTC timestamps,
+azimuth tables. Existing trackers show you *data*; none answer a human
+question like "what can my kids actually see tonight?"
 
-- **Live 3D globe** — procedural ISS mesh (truss + solar arrays) positioned at true altitude
-- **Real-time telemetry** — latitude, longitude, altitude, velocity, illumination; refreshed every 5 s
-- **Orbital track** — past 45 min (orange) and future 45 min (cyan) computed from TLE data
-- **ISS footprint** — cyan circle showing the ground coverage area
-- **Upcoming passes** — rise/peak/set times, max elevation, azimuth, duration, dark-sky flag
-- **Configurable pass window** — 1 / 3 / 5 / 7 day selector
-- **Visibility check** — three-condition test (ISS lit + observer dark + within footprint)
-- **Location input** — city search via Nominatim or browser geolocation; globe click also works
+## The Solution
 
----
+A strict two-layer design where **deterministic tools own all the math and
+the agent owns intent, judgment, and narration** — the agent never generates
+a coordinate, time, elevation, or brightness value.
 
-## Tech stack
+- **Deterministic layer (MCP server):** TLE fetch from CelesTrak (file-cached,
+  6-hour TTL, Starlink truncated to the first 100 sats so propagation stays
+  fast), SGP4 propagation via skyfield, pass computation, and a **three-condition
+  visibility test** — a pass counts as visible only when the satellite is
+  *sunlit*, the observer is *in darkness*, and the peak *elevation clears the
+  threshold* (default 10°). See `backend/orbital.py`, `mcp_server/server.py`,
+  and `mcp_server/tle_cache.py`.
+- **Agent layer (Google ADK):** translates fuzzy intent into parameters
+  ("tonight" → ~12 h, "easy for kids" → higher minimum elevation), chains and
+  widens searches on weak results (visual → stations → starlink), ranks the
+  candidates, recommends exactly one pass, narrates it for humans, and adapts
+  to follow-ups. See `agent/agent.py` and the ranking heuristics in
+  `agent/skills/pass-ranking/SKILL.md`.
 
-| Layer | Technology |
-|-------|-----------|
-| Frontend | React 18, Vite, Tailwind CSS |
-| 3D globe | react-globe.gl, Three.js |
-| Backend | Python 3.11+, FastAPI, uvicorn |
-| Satellite math | Skyfield |
-| Astronomy | Astral + pytz |
-| Geocoding | Nominatim (proxied) |
-| HTTP client | httpx (async) |
-
----
-
-## Quick start
-
-### Backend
-```bash
-cd backend
-pip install -r requirements.txt
-uvicorn main:app --reload          # http://localhost:8000
-```
-
-### Frontend
-```bash
-cd frontend
-npm install
-npm run dev                        # http://localhost:5173  (proxies /api → :8000)
-```
-
----
-
-## File tree
-
-```
-backend/
-├── main.py                        # App factory: CORS + router registration
-├── config.py                      # Constants: NORAD ID, URLs, TTLs, earth radius
-├── routers/
-│   ├── iss.py                     # GET /api/iss/{position,track,passes,visible}
-│   └── geo.py                     # GET /api/geocode
-├── services/
-│   ├── position_service.py        # Proxies wheretheiss.at
-│   ├── track_service.py           # TLE-based orbital track sampling
-│   ├── pass_service.py            # Skyfield find_events → pass list
-│   ├── visibility_service.py      # Footprint + astral darkness check
-│   └── geocode_service.py         # Nominatim proxy
-├── tle/
-│   └── cache.py                   # fetch_tle(), get_satellite(), 6-hour cache, shared ts
-└── utils/
-    ├── astronomy.py               # is_nighttime() via Astral
-    └── geo.py                     # get_tz_name(), az_to_compass()
-
-frontend/src/
-├── constants.js                   # Polling intervals, pass day options, track defaults
-├── api.js                         # fetch wrappers (uses VITE_API_BASE_URL)
-├── main.jsx                       # React entry point
-├── index.css                      # Tailwind + glass utility classes
-├── App.jsx                        # ~60-line orchestrator: state wiring + layout
-├── hooks/
-│   ├── useISSPosition.js          # Polls /api/iss/position every 5 s
-│   ├── useISSTrack.js             # Polls /api/iss/track every 60 s
-│   ├── useISSVisibility.js        # Polls /api/iss/visible every 15 s
-│   ├── useISSPasses.js            # Fetches /api/iss/passes on observer/days change
-│   └── useWindowSize.js           # Window resize listener
-└── components/
-    ├── Globe.jsx                  # react-globe.gl; ISS 3D model, footprint, track paths
-    ├── ISSStatus.jsx              # Top-left live telemetry panel
-    ├── LocationInput.jsx          # Top-right city search + geolocation + visibility badge
-    ├── PassInfo.jsx               # Bottom-right pass list + day selector
-    └── Legend.jsx                 # Bottom-left colour key
-```
-
----
+The React frontend renders the recommended pass as a sky-chart arc in
+`frontend/src/SkyDome.jsx`, driven by the chat panel in
+`frontend/src/Chat.jsx`.
 
 ## Architecture
 
-### Data flow
+[5-min excalidraw box-and-arrow screenshot — do not hand-craft]
 
 ```
-wheretheiss.at ──→ position_service ──→ /api/iss/position ──→ useISSPosition    ──→ ISSStatus + Globe
-Celestrak TLE  ──→ tle/cache        ──→ track_service     ──→ /api/iss/track    ──→ useISSTrack      ──→ Globe
-                                    ──→ pass_service      ──→ /api/iss/passes   ──→ useISSPasses     ──→ PassInfo
-                                    ──→ visibility_service──→ /api/iss/visible  ──→ useISSVisibility ──→ LocationInput
-Nominatim      ──→ geocode_service  ──→ /api/geocode       ──→ LocationInput
+Chat UI (React) ──► FastAPI /api/chat ──► ADK Agent ──► MCP server (stdio)
+                                                         ├── tle_cache (CelesTrak, file cache, 6h TTL)
+                                                         └── orbital.py (skyfield: SGP4, passes, visibility)
+SkyDome.jsx (centerpiece) ◄── pass track from the agent's recommended pass
 ```
 
-### Polling intervals
+## Course Concepts Used
 
-| Data | Endpoint | Interval |
-|------|----------|----------|
-| ISS position | `/api/iss/position` | 5 s |
-| Orbital track | `/api/iss/track` | 60 s |
-| Visibility check | `/api/iss/visible` | 15 s |
-| Pass predictions | `/api/iss/passes` | On observer or days change |
+1. **ADK agent** — single agent + `MCPToolset` over stdio (`agent/agent.py`)
+2. **MCP server** — 4 read-only tools over stdio (`mcp_server/server.py`,
+   `mcp_server/tle_cache.py`)
+3. **Security** — read-only public data; **zero API keys for data sources**
+   (CelesTrak and Nominatim are both keyless); geocoded coordinates rounded to
+   2 decimals (~1 km) and the precise location is never persisted; and the
+   agent **cannot fabricate numbers** because the tools own all math
+   (`backend/orbital.py`).
+4. **Agent Skill** — pass-ranking heuristics
+   (`agent/skills/pass-ranking/SKILL.md`)
 
----
+## Quickstart
 
-## API reference
+The one secret you need is a Gemini key for the agent; everything else — the
+telemetry, geocode proxy, pass math, and sky dome — runs without any keys.
 
-| Method | Path | Params | Description |
-|--------|------|--------|-------------|
-| GET | `/api/health` | — | Liveness check |
-| GET | `/api/iss/position` | — | Live ISS position from wheretheiss.at |
-| GET | `/api/iss/track` | `minutes_back`, `minutes_forward`, `step_sec` | TLE-based ground track |
-| GET | `/api/iss/passes` | `lat`, `lon`, `days` (1–7) | Upcoming passes above 10° elevation |
-| GET | `/api/iss/visible` | `lat`, `lon` | Current visibility for observer |
-| GET | `/api/geocode` | `q` | Nominatim city search proxy |
+```bash
+export GOOGLE_API_KEY=...   # required for the agent; everything else runs without it
 
----
+# Backend: telemetry, geocode proxy, and the /api/chat agent endpoint
+# (the agent launches the MCP server over stdio). Runs with cwd=backend.
+pip install -r backend/requirements.txt
+cd backend && python3 -m uvicorn main:app --reload --port 8000
 
-## External APIs
+# Frontend: UI on :5173, proxies /api → :8000
+npm install --prefix frontend && npm run dev --prefix frontend
+```
 
-| Service | URL | Notes |
-|---------|-----|-------|
-| wheretheiss.at | `https://api.wheretheiss.at/v1/satellites/25544` | Max 1 req/s, 350 req/5 min |
-| Celestrak | `https://celestrak.org/NORAD/elements/gp.php?CATNR=25544&FORMAT=TLE` | Cache ≥ 6 hours |
-| Nominatim | `https://nominatim.openstreetmap.org/search` | Must send `User-Agent` header |
+Then open <http://localhost:5173> and ask "What's flying over tonight?".
 
----
+### Smoke tests
 
-## ISS visibility logic
+```bash
+python3 -m pytest tests/ -v
+```
 
-The ISS is naked-eye visible when **all three** conditions hold simultaneously:
+## Demo
 
-1. **ISS in daylight** — `visibility == "daylight"` from wheretheiss.at
-2. **Observer in darkness** — after dusk / before dawn, computed with Astral
-3. **Observer within footprint** — `geodesic(iss_pos, obs_pos).km < footprint_km`
+[video link] — vague query → widened search → ranked pick → sky dome →
+constraint change → new pick.
 
----
+## What I'd Build Next
 
-## Environment variables
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `ALLOWED_ORIGINS` | `http://localhost:5173,...` | Comma-separated CORS origins for backend |
-| `VITE_API_BASE_URL` | `""` (same origin) | API host for frontend; set in production |
-
----
-
-## Deployment
-
-**Backend:** set `ALLOWED_ORIGINS` to your production frontend URL(s).
-
-**Frontend:** set `VITE_API_BASE_URL` to your production API host, then `npm run build` and serve `dist/`.
+Magnitude-accurate brightness (phase-angle photometry instead of a lookup),
+push alerts before a good pass, and multi-observer planning.

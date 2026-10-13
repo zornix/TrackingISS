@@ -9,6 +9,19 @@ async function get(path) {
   return r.json()
 }
 
+async function post(path, body) {
+  const r = await fetch(`${BASE}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!r.ok) {
+    const msg = await r.text().catch(() => r.statusText)
+    throw new Error(`${r.status}: ${msg}`)
+  }
+  return r.json()
+}
+
 export const fetchPosition = () => get('/api/iss/position')
 
 export const fetchTrack = (minutesBack = 45, minutesForward = 45) =>
@@ -22,3 +35,6 @@ export const fetchVisibility = (lat, lon) =>
 
 export const geocode = (query) =>
   get(`/api/geocode?q=${encodeURIComponent(query)}`)
+
+export const postChat = (message, sessionId) =>
+  post('/api/chat', { message, session_id: sessionId ?? null })
